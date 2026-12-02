@@ -188,3 +188,50 @@ export interface TtsStatus {
   ready: boolean
   message: string
 }
+/* ---------- 音频导出 ---------- */
+
+export type ExportFormat = 'mp3' | 'wav' | 'flac'
+
+export interface ExportOptions {
+  bookId: string
+  /** 为空表示整本 */
+  chapterIds?: string[]
+  outputDir: string
+  format: ExportFormat
+  /** mp3 码率 kbps */
+  bitrate: number
+  /** 合并为单文件 */
+  merge: boolean
+  /** 响度归一化 */
+  normalize: boolean
+  /** 每章开头朗读章节标题 */
+  readTitle: boolean
+  speed: number
+}
+
+export interface ExportEstimate {
+  chapters: number
+  chars: number
+  seconds: number
+  bytes: number
+  synthSecondsLow: number
+  synthSecondsHigh: number
+  diskFree: number
+}
+
+export interface ExportProgress {
+  phase: 'scan' | 'synth' | 'encode' | 'merge' | 'done' | 'paused' | 'error'
+  chapterIndex: number
+  chapterTotal: number
+  chapterTitle: string
+  sentenceIndex: number
+  sentenceTotal: number
+  charsDone: number
+  charsTotal: number
+  percent: number
+  elapsedMs: number
+  etaSec: number
+  bytesWritten: number
+  message?: string
+  failures: { index: number; title: string; reason: string }[]
+}

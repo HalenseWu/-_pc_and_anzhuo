@@ -3,6 +3,9 @@ import type {
   BookMeta,
   Bookmark,
   ChapterNode,
+  ExportEstimate,
+  ExportOptions,
+  ExportProgress,
   ImportProgress,
   ImportResult,
   LibraryIndex,
@@ -87,6 +90,37 @@ const api = {
       ipcRenderer.invoke('tts:scan'),
     pick: (kind: 'root' | 'gpt' | 'sovits' | 'ref'): Promise<string | null> =>
       ipcRenderer.invoke('tts:pick', kind)
+  },
+  export: {
+    pickDir: (): Promise<string | null> => ipcRenderer.invoke('export:pick-dir'),
+    estimate: (
+      bookId: string,
+      ids: string[] | undefined,
+      options: { format: 'mp3' | 'wav' | 'flac'; bitrate: number; speed: number }
+    ): Promise<ExportEstimate> => ipcRenderer.invoke('export:estimate', bookId, ids, options),
+    defaults: (): Promise<{
+      outputDir: string
+      format: 'mp3' | 'wav' | 'flac'
+      bitrate: number
+      merge: boolean
+      normalize: boolean
+      readTitle: boolean
+      speed: number
+    }> => ipcRenderer.invoke('export:defaults'),
+    diskFree: (dir: string): Promise<number> => ipcRenderer.invoke('export:disk-free', dir),
+    start: (options: ExportOptions): Promise<{ ok: boolean; error?: string }> =>
+      ipcRenderer.invoke('export:start', options),
+    pause: (): Promise<boolean> => ipcRenderer.invoke('export:pause'),
+    resume: (): Promise<boolean> => ipcRenderer.invoke('export:resume'),
+    cancel: (): Promise<boolean> => ipcRenderer.invoke('export:cancel'),
+    status: (): Promise<{ running: boolean; paused: boolean; progress: ExportProgress | null }> =>
+      ipcRenderer.invoke('export:status'),
+    openDir: (dir: string): Promise<boolean> => ipcRenderer.invoke('export:open-dir', dir),
+    onProgress: (cb: (progress: ExportProgress) => void): (() => void) => {
+      const handler = (_e: Electron.IpcRendererEvent, progress: ExportProgress): void => cb(progress)
+      ipcRenderer.on('export:progress', handler)
+      return () => ipcRenderer.off('export:progress', handler)
+    }
   },
   stats: {
     add: (bookId: string, title: string, seconds: number, chars: number): Promise<boolean> =>

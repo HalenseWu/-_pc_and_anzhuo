@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import type {
   BookMeta,
   ChapterNode,
+  ExportOptions,
   ImportProgress,
   Marks,
   ReadAnchor,
@@ -15,6 +16,7 @@ import type {
 import { importBookFile, reparseBook } from './library/importer'
 import { StatsStore } from './library/stats'
 import { TtsManager } from './tts'
+import { ExportManager } from './export'
 import { defaultBackupName, exportBackup, importBackup } from './backup'
 import type { LibraryStore } from './library/store'
 
@@ -85,6 +87,14 @@ function findChapter(chapters: ChapterNode[], offset: number): ChapterNode | nul
 export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow | null): void {
   const stats = new StatsStore(store.root)
   const tts = new TtsManager(store.root)
+  const exporter = new ExportManager({
+    store,
+    tts,
+    ffmpeg: () => join(tts.getConfig().gsvRoot || '', 'runtime', 'ffmpeg.exe'),
+    emit: (progress) => {
+      getWindow()?.webContents.send('export:progress', progress)
+    }
+  })
   app.on('will-quit', () => tts.dispose())
   ipcMain.handle('library:list', () => store.list())
 
@@ -453,7 +463,37 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
     return result.canceled ? null : (result.filePaths[0] ?? null)
   })
 
-  ipcMain.handle('stats:add', (
+  ipcMain.handle('export:pick-dir', async () => {
+    const win = getWindow()
+    const result = win
+      ? await dialog.showOpenDialog(win, { title: '选择导出文件夹', properties: ['openDirectory', 'createDirectory'] })
+      : await dialog.showOpenDialog({ properties: ['openDirectory', 'createDirectory'] })
+    return result.canceled ? null : (result.filePaths[0] ?? null)
+  })
+
+  ipcMain.handle('export:defaults', () => exporter.defaults())
+
+  ipcMain.handle('export:disk-free', (_event, dir: string) => exporter.diskFree(dir))
+
+  ipcMain.handle('export:estimate', (
+    _event,
+    bookId: string,
+    ids: string[] | undefined,
+    options: { format: 'mp3' | 'wav' | 'flac'; bitrate: number; speed: number }
+  ) => exporter.estimate(bookId, ids, options))
+
+  ipcMain.handle('export:start', (_event, options: ExportOptions) => exporter.start(options))
+  ipcMain.handle('export:pause', () => { exporter.pause(); return true })
+  ipcMain.handle('export:resume', () => { exporter.resume(); return true })
+  ipcMain.handle('export:cancel', () => { exporter.cancel(); return true })
+  ipcMain.handle('export:status', () => exporter.status())
+  ipcMain.handle('export:open-dir', async (_event, dir: string) => {
+    if (!dir) return false
+    await shell.openPath(dir)
+    return true
+  })
+
+    ipcMain.handle('stats:add', (
     _event,
     bookId: string,
     title: string,

@@ -6,6 +6,7 @@ import { TocDrawer, type Tab } from '../components/reader/TocDrawer'
 import { SettingsPanel } from '../components/reader/SettingsPanel'
 import { TtsPanel } from '../components/reader/TtsPanel'
 import { TtsBall } from '../components/reader/TtsBall'
+import { AudioExport } from '../components/reader/AudioExport'
 import { useTts } from '../stores/tts'
 import { useLibrary } from '../stores/library'
 import { useMarks } from '../stores/marks'
@@ -47,6 +48,7 @@ export function Reader(): React.JSX.Element {
   })
   const [settingsOpen, setSettingsOpen] = useState(() => location.hash === '#reader-settings')
   const [ttsOpen, setTtsOpen] = useState(false)
+  const [exportOpen, setExportOpen] = useState(false)
   const ttsSpeaking = useTts((state) => state.speaking)
   const ttsProgress = useTts((state) => state.progress)
   const ttsFollow = useTts((state) => state.follow)
@@ -942,6 +944,20 @@ export function Reader(): React.JSX.Element {
           <span>朗读</span>
         </button>
         <button
+          className={`rail-i ${exportOpen ? 'on' : ''}`}
+          type="button"
+          title="音频导出"
+          onClick={() => {
+            setTtsOpen(false)
+            setSettingsOpen(false)
+            setAutoOpen(false)
+            setExportOpen((value) => !value)
+          }}
+        >
+          <Icon id="i-down" />
+          <span>导出</span>
+        </button>
+        <button
           className={`rail-i ${settingsOpen ? 'on' : ''}`}
           type="button"
           onClick={() => {
@@ -1075,6 +1091,8 @@ export function Reader(): React.JSX.Element {
       />
       <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <TtsBall />
+
+      <AudioExport open={exportOpen} onClose={() => setExportOpen(false)} />
 
       <TtsPanel
         open={ttsOpen}
