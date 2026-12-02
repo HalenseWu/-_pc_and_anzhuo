@@ -41,10 +41,44 @@ interface TtsState {
   stop: () => void
 }
 
-async function synth(text: string, speed: number): Promise<Uint8Array> {
-  if (!window.wuya) throw new Error('接口不可用')
-  return window.wuya.tts.synthesize(text, speed)
+/** 把段落切成句子，避免一句合成失败就丢掉整段，也方便边读边预取 */
+function splitSentences(text: string, maxLen = 60): string[] {
+  const clean = text.replace(/\s+/g, ' ').trim()
+  if (!clean) return []
+  const parts = clean.match(/[^。！？；…!?;]+[。！？；…!?;]*/g) ?? [clean]
+  const out: string[] = []
+  for (const part of parts) {
+    let rest = part.trim()
+    while (rest.length > maxLen) {
+      const cut = rest.lastIndexOf('，', maxLen)
+      const index = cut > 10 ? cut + 1 : maxLen
+      out.push(rest.slice(0, index))
+      rest = rest.slice(index)
+    }
+    if (rest) out.push(rest)
+  }
+  return out.filter(Boolean)
 }
+
+const SYNTH_TIMEOUT = 200000
+
+/** Electron 会把 IPC 错误包一层，显示前去掉 */
+function cleanError(message: string): string {
+  return message
+    .replace(/^Error invoking remote method '[^']+':\s*/i, '')
+    .replace(/^Error:\s*/i, '')
+}
+
+async function synth(text: string, speed: number): Promise<Uint8Array> {
+  const task = window.wuya!.tts.synthesize(text, speed)
+  return Promise.race([
+    task,
+    new Promise<Uint8Array>((_, reject) =>
+      setTimeout(() => reject(new Error('合成超时，已跳过这句')), SYNTH_TIMEOUT)
+    )
+  ])
+}
+
 
 function playBuffer(
   data: Uint8Array,
@@ -112,14 +146,20 @@ export const useTts = create<TtsState>((set, get) => {
         if (id !== session) return
         void getBuffer(cursor + 1).catch(() => undefined)
         await playBuffer(data, get().speed, (value) => set({ progress: value }))
+        if (get().error) set({ error: null })
       } catch (error) {
         if (id !== session) return
-        set({
-          playing: false,
-          speaking: null,
-          error: error instanceof Error ? error.message : String(error)
-        })
-        return
+        const message = cleanError(error instanceof Error ? error.message : String(error))
+        /* 单句失败不终止整场朗读：记一笔、清掉缓存、跳到下一句 */
+        cache.delete(cursor)
+        const soft = /没有声音|超时|跳过|空文本/.test(message)
+        set({ error: soft ? `${message}（继续读下一句）` : message })
+        if (!soft) {
+          set({ playing: false, speaking: null })
+          return
+        }
+        cursor += 1
+        continue
       }
       if (id !== session) return
       cursor += 1
@@ -194,13 +234,16 @@ export const useTts = create<TtsState>((set, get) => {
     },
 
     readFrom: (startBlock) => {
-      const build = (chapter: ReadChapter): TtsUnit[] =>
-        chapter.paragraphs
-          .map((text, index) => ({
-            text: text.replace(/^\[\[img:[^\]]+\]\]$/, '').trim(),
-            block: index
-          }))
-          .filter((unit) => unit.text.length > 0)
+      /* 段落再拆成句子：单句失败只影响一句，预取也更顺 */
+      const build = (chapter: ReadChapter): TtsUnit[] => {
+        const units: TtsUnit[] = []
+        chapter.paragraphs.forEach((text, index) => {
+          const clean = text.replace(/^\[\[img:[^\]]+\]\]$/, '').trim()
+          if (!clean) return
+          for (const sentence of splitSentences(clean)) units.push({ text: sentence, block: index })
+        })
+        return units
+      }
 
       const state = useReader.getState()
       if (!state.chapter) return

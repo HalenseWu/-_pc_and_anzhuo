@@ -40,6 +40,11 @@ export function TtsPanel({ open, onClose, getStartBlock }: TtsPanelProps): React
   const [voices, setVoices] = useState<string[]>([])
   const refreshStatus = useTts((state) => state.refreshStatus)
   const [refInfo, setRefInfo] = useState<{ duration: number | null; brightness: number | null } | null>(null)
+  const [models, setModels] = useState<{ gpt: string[]; sovits: string[]; refs: string[] }>({
+    gpt: [],
+    sovits: [],
+    refs: []
+  })
 
   useEffect(() => {
     if (!open) return
@@ -62,6 +67,13 @@ export function TtsPanel({ open, onClose, getStartBlock }: TtsPanelProps): React
       }
     })
   }, [open, config?.engine])
+
+  useEffect(() => {
+    if (!open || config?.engine === 'sapi') return
+    void window.wuya?.tts.scan().then((result) => {
+      if (result) setModels(result)
+    })
+  }, [open, config?.engine, config?.gsvRoot])
 
   useEffect(() => {
     if (!config?.refAudio) {
@@ -156,27 +168,72 @@ export function TtsPanel({ open, onClose, getStartBlock }: TtsPanelProps): React
           </div>
           <div className="set-row">
             <div className="set-label">GPT</div>
-            <div className="set-ctl">
-              <button className="path" type="button" onClick={() => void pick('gpt')}>
-                {shortName(config?.gptWeights ?? '')}
+            <div className="set-ctl tts-ref">
+              <select
+                className="tts-select"
+                value={config?.gptWeights ?? ''}
+                onChange={(event) => void patch({ gptWeights: event.target.value })}
+              >
+                <option value="">未选择</option>
+                {models.gpt.map((path) => (
+                  <option key={path} value={path}>
+                    {shortName(path)}
+                  </option>
+                ))}
+                {config?.gptWeights && !models.gpt.includes(config.gptWeights) ? (
+                  <option value={config.gptWeights}>{shortName(config.gptWeights)}</option>
+                ) : null}
+              </select>
+              <button className="mini" type="button" onClick={() => void pick('gpt')}>
+                浏览
               </button>
             </div>
           </div>
           <div className="set-row">
             <div className="set-label">SoVITS</div>
-            <div className="set-ctl">
-              <button className="path" type="button" onClick={() => void pick('sovits')}>
-                {shortName(config?.sovitsWeights ?? '')}
+            <div className="set-ctl tts-ref">
+              <select
+                className="tts-select"
+                value={config?.sovitsWeights ?? ''}
+                onChange={(event) => void patch({ sovitsWeights: event.target.value })}
+              >
+                <option value="">未选择</option>
+                {models.sovits.map((path) => (
+                  <option key={path} value={path}>
+                    {shortName(path)}
+                  </option>
+                ))}
+                {config?.sovitsWeights && !models.sovits.includes(config.sovitsWeights) ? (
+                  <option value={config.sovitsWeights}>{shortName(config.sovitsWeights)}</option>
+                ) : null}
+              </select>
+              <button className="mini" type="button" onClick={() => void pick('sovits')}>
+                浏览
               </button>
             </div>
           </div>
           <div className="set-row">
             <div className="set-label">参考音频</div>
             <div className="set-ctl tts-ref">
-              <button className="path" type="button" onClick={() => void pick('ref')}>
-                {shortName(config?.refAudio ?? '')}
+              <select
+                className="tts-select"
+                value={config?.refAudio ?? ''}
+                onChange={(event) => void patch({ refAudio: event.target.value })}
+              >
+                <option value="">未选择</option>
+                {models.refs.map((path) => (
+                  <option key={path} value={path}>
+                    {shortName(path)}
+                  </option>
+                ))}
+                {config?.refAudio && !models.refs.includes(config.refAudio) ? (
+                  <option value={config.refAudio}>{shortName(config.refAudio)}</option>
+                ) : null}
+              </select>
+              <button className="mini" type="button" onClick={() => void pick('ref')}>
+                浏览
               </button>
-              <button className="mini" type="button" onClick={() => void previewRef()}>
+              <button className="tts-preview" type="button" onClick={() => void previewRef()}>
                 试听
               </button>
               <span className={`tts-dur ${dull ? 'dull' : ''}`}>

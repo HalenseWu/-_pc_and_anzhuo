@@ -429,6 +429,8 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
   ipcMain.handle('tts:duration', (_event, path: string) => tts.audioDuration(path))
   ipcMain.handle('tts:audio-info', (_event, path: string) => tts.audioInfo(path))
   ipcMain.handle('tts:suggest-ref', () => tts.suggestRef())
+
+  ipcMain.handle('tts:scan', () => tts.scanModels())
   ipcMain.handle('tts:pick', async (_event, kind: 'root' | 'gpt' | 'sovits' | 'ref') => {
     const win = getWindow()
     const filters =

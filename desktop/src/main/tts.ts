@@ -1,7 +1,7 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, extname, join } from 'node:path'
 
 import type { TtsConfig, TtsStatus } from '../shared/types'
 
@@ -72,6 +72,11 @@ export class TtsManager {
   private message = '未启动'
   private starting: Promise<TtsStatus> | null = null
   private infoCache = new Map<string, { duration: number | null; brightness: number | null }>()
+  /** 合成请求串行化：api_v2 单进程，多个请求同时进来会互相拖死 */
+  private chain: Promise<unknown> = Promise.resolve()
+  private appliedGpt = ''
+  private appliedSovits = ''
+  private lastError = ''
 
   constructor(private readonly root: string) {
     this.file = join(root, 'tts.json')
@@ -169,7 +174,10 @@ export class TtsManager {
     const started = Date.now()
     while (Date.now() - started < timeoutMs) {
       try {
-        const response = await fetch(`${this.base()}/docs`, { method: 'GET' })
+        const response = await fetch(`${this.base()}/docs`, {
+          method: 'GET',
+          signal: AbortSignal.timeout(4000)
+        })
         if (response.ok) return
       } catch {
         /* 还没起来 */
@@ -181,16 +189,139 @@ export class TtsManager {
 
   private async applyWeights(): Promise<void> {
     const jobs: [string, string][] = []
-    if (this.config.gptWeights) jobs.push(['set_gpt_weights', this.config.gptWeights])
-    if (this.config.sovitsWeights) jobs.push(['set_sovits_weights', this.config.sovitsWeights])
+    if (this.config.gptWeights && this.config.gptWeights !== this.appliedGpt) {
+      jobs.push(['set_gpt_weights', this.config.gptWeights])
+    }
+    if (this.config.sovitsWeights && this.config.sovitsWeights !== this.appliedSovits) {
+      jobs.push(['set_sovits_weights', this.config.sovitsWeights])
+    }
     for (const [endpoint, path] of jobs) {
-      const response = await fetch(`${this.base()}/${endpoint}?weights_path=${encodeURIComponent(path)}`)
+      const response = await this.request(
+        `/${endpoint}?weights_path=${encodeURIComponent(path)}`,
+        { method: 'GET' },
+        180000
+      )
       if (!response.ok) throw new Error(`加载权重失败：${basename(path)}`)
       const body = (await response.json()) as { message?: string }
       if (body.message && body.message !== 'success') {
         throw new Error(`加载权重失败：${body.message}`)
       }
+      if (endpoint === 'set_gpt_weights') this.appliedGpt = path
+      else this.appliedSovits = path
     }
+  }
+
+  /** 带超时的 fetch，避免服务卡住时 Promise 永远不 resolve */
+  private async request(path: string, init: RequestInit = {}, timeoutMs = 120000): Promise<Response> {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    try {
+      return await fetch(`${this.base()}${path}`, { ...init, signal: controller.signal })
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  /** 串行执行，保证同一时刻只有一个合成请求在跑 */
+  private withLock<T>(task: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(task, task)
+    this.chain = run.then(
+      () => undefined,
+      () => undefined
+    )
+    return run
+  }
+
+  /** 服务没起来/已退出时重新拉起 */
+  private async ensureReady(): Promise<void> {
+    const alive = !!this.child && !this.child.killed
+    if (this.ready && alive) return
+    if (this.child) this.stop()
+    this.ready = false
+    this.appliedGpt = ''
+    this.appliedSovits = ''
+    await this.start()
+    if (!this.ready) throw new Error(this.message || '朗读服务未就绪')
+  }
+
+  private restart(): void {
+    this.stop()
+    this.appliedGpt = ''
+    this.appliedSovits = ''
+  }
+
+  /** 扫描 GPT / SoVITS 权重与参考音频，供设置里下拉选择 */
+  scanModels(): { gpt: string[]; sovits: string[]; refs: string[] } {
+    const gpt: string[] = []
+    const sovits: string[] = []
+    const refs: string[] = []
+    const root = this.config.gsvRoot
+    const collect = (dir: string, exts: string[], out: string[], depth = 2): void => {
+      if (!existsSync(dir) || depth < 0) return
+      let entries: import('node:fs').Dirent[] = []
+      try {
+        entries = readdirSync(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        const full = join(dir, entry.name)
+        if (entry.isDirectory()) collect(full, exts, out, depth - 1)
+        else if (exts.includes(extname(entry.name).toLowerCase())) out.push(full)
+      }
+    }
+    if (root) {
+      collect(join(root, 'GPT_weights_v2ProPlus'), ['.ckpt'], gpt)
+      collect(join(root, 'GPT_weights_v2Pro'), ['.ckpt'], gpt)
+      collect(join(root, 'GPT_weights_v2'), ['.ckpt'], gpt)
+      collect(join(root, 'GPT_weights'), ['.ckpt'], gpt)
+      collect(join(root, 'SoVITS_weights_v2ProPlus'), ['.pth'], sovits)
+      collect(join(root, 'SoVITS_weights_v2Pro'), ['.pth'], sovits)
+      collect(join(root, 'SoVITS_weights_v2'), ['.pth'], sovits)
+      collect(join(root, 'SoVITS_weights'), ['.pth'], sovits)
+      /* 兜底：有些安装把权重放在根目录下 */
+      if (gpt.length === 0) collect(root, ['.ckpt'], gpt, 1)
+      if (sovits.length === 0) collect(root, ['.pth'], sovits, 1)
+    }
+    for (const dir of CANDIDATE_REF_DIRS) collect(dir, ['.wav', '.mp3', '.flac', '.m4a'], refs)
+    if (this.config.refAudio && existsSync(this.config.refAudio) && !refs.includes(this.config.refAudio)) {
+      refs.unshift(this.config.refAudio)
+    }
+    return { gpt: gpt.sort(), sovits: sovits.sort(), refs: refs.sort() }
+  }
+
+  /** 判断合成结果是不是"几乎没声音"（模型偶尔会吐出一段静音） */
+  private isSilentWav(data: Uint8Array, text: string): boolean {
+    if (data.length < 44) return true
+    const header = Buffer.from(data.buffer, data.byteOffset, Math.min(data.length, 44))
+    const sampleRate = header.readUInt32LE(24) || 32000
+    const expect = Math.max(0.25, Math.min(3, text.trim().length * 0.08))
+    /* 16bit PCM：数据量 / (采样率 × 2) = 时长 */
+    let dataBytes = data.length - 44
+    for (let i = 12; i < Math.min(header.length - 8, 200); i += 1) {
+      if (header.toString('latin1', i, i + 4) === 'data') {
+        dataBytes = header.readUInt32LE(i + 4) || dataBytes
+        break
+      }
+    }
+    const duration = dataBytes / (sampleRate * 2)
+    if (duration < expect) return true
+    let peak = 0
+    const step = Math.max(2, Math.floor(dataBytes / 2000)) & ~1
+    for (let offset = 44; offset + 1 < data.length; offset += step) {
+      const value = Math.abs(data[offset] | (data[offset + 1] << 8))
+      if (value > peak) peak = value
+    }
+    return peak < 400
+  }
+
+  private friendlyError(error: unknown): Error {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/aborted|abort/i.test(message)) return new Error('合成超时（服务长时间无响应，已自动重启）')
+    if (/fetch failed|ECONNREFUSED|ECONNRESET|socket hang up/i.test(message)) {
+      return new Error('朗读服务连接中断（已尝试自动重启）')
+    }
+    return error instanceof Error ? error : new Error(message)
   }
 
   async start(): Promise<TtsStatus> {
@@ -212,6 +343,20 @@ export class TtsManager {
     if (!existsSync(python)) {
       this.message = '未找到 runtime\\python.exe'
       return this.status()
+    }
+
+    /* 端口上已经有服务在跑（上次残留或用户手动启动）：直接复用，避免重复起进程 */
+    try {
+      const alive = await fetch(`${this.base()}/docs`, { signal: AbortSignal.timeout(1500) })
+      if (alive.ok) {
+        this.message = '正在加载权重…'
+        await this.applyWeights()
+        this.ready = true
+        this.message = '就绪'
+        return this.status()
+      }
+    } catch {
+      /* 端口没服务，正常启动 */
     }
 
     this.message = '正在启动朗读服务…'
@@ -279,30 +424,66 @@ export class TtsManager {
 
   async synthesize(text: string, speed: number): Promise<Uint8Array> {
     if (this.config.engine === 'sapi') return this.speakSapi(text, speed)
-    if (!this.ready) await this.start()
-    if (!this.ready) throw new Error(this.message || '朗读服务未就绪')
+    const trimmed = text.trim()
+    if (!trimmed) throw new Error('空文本，跳过')
 
-    const refPath = await this.prepareRef().catch(() => this.config.refAudio)
-    const response = await fetch(`${this.base()}/tts`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        text,
-        text_lang: this.config.textLang,
-        ref_audio_path: refPath,
-        prompt_text: this.config.promptText,
-        prompt_lang: this.config.promptLang,
-        text_split_method: 'cut5',
-        speed_factor: 1,
-        media_type: 'wav',
-        streaming_mode: false
-      })
+    return this.withLock(async () => {
+      let lastError: unknown = null
+      let split = 'cut5'
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await this.ensureReady()
+          await this.applyWeights()
+          const refPath = await this.prepareRef().catch(() => this.config.refAudio)
+          /* 超时按字数放宽：最多 3 分钟 */
+          const timeout = Math.min(180000, 45000 + trimmed.length * 120)
+          const response = await this.request(
+            '/tts',
+            {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                text: trimmed,
+                text_lang: this.config.textLang,
+                ref_audio_path: refPath,
+                prompt_text: this.config.promptText,
+                prompt_lang: this.config.promptLang,
+                text_split_method: split,
+                speed_factor: 1,
+                media_type: 'wav',
+                streaming_mode: false
+              })
+            },
+            timeout
+          )
+          if (!response.ok) {
+            const detail = await response.text().catch(() => '')
+            throw new Error(`合成失败（${response.status}）${detail.slice(0, 120)}`)
+          }
+          const data = new Uint8Array(await response.arrayBuffer())
+          if (this.isSilentWav(data, trimmed)) {
+            /* 模型偶尔吐静音：第一轮换成不切分重试，第二轮明确报错让前端跳过这句 */
+            if (attempt === 0) {
+              split = 'cut0'
+              lastError = new Error('合成结果没有声音，正在重试')
+              continue
+            }
+            throw new Error('这句合成出来没有声音（已跳过）')
+          }
+          this.lastError = ''
+          return data
+        } catch (error) {
+          lastError = error
+          const message = error instanceof Error ? error.message : String(error)
+          if (/没有声音|空文本/.test(message)) break
+          /* 连接断开/超时：重启服务后重试一次 */
+          this.restart()
+          await new Promise((resolve) => setTimeout(resolve, 1200))
+        }
+      }
+      this.lastError = lastError instanceof Error ? lastError.message : String(lastError)
+      throw this.friendlyError(lastError)
     })
-    if (!response.ok) {
-      const detail = await response.text().catch(() => '')
-      throw new Error(`合成失败（${response.status}）${detail.slice(0, 120)}`)
-    }
-    return new Uint8Array(await response.arrayBuffer())
   }
 
   private async speakSapi(text: string, speed: number): Promise<Uint8Array> {

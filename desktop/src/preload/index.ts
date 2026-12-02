@@ -83,6 +83,8 @@ const api = {
     audioInfo: (path: string): Promise<{ duration: number | null; brightness: number | null }> =>
       ipcRenderer.invoke('tts:audio-info', path),
     suggestRef: (): Promise<string | null> => ipcRenderer.invoke('tts:suggest-ref'),
+    scan: (): Promise<{ gpt: string[]; sovits: string[]; refs: string[] }> =>
+      ipcRenderer.invoke('tts:scan'),
     pick: (kind: 'root' | 'gpt' | 'sovits' | 'ref'): Promise<string | null> =>
       ipcRenderer.invoke('tts:pick', kind)
   },
