@@ -4,7 +4,7 @@ import { readFile, stat } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import type { BookMeta, ChapterNode, ImportProgress, ImportResult, ParseReport } from '../../shared/types'
 import { detectChapters } from '../parser/chapters'
-import { cleanText } from '../parser/clean'
+import { cleanText, repairInlineHeadings } from '../parser/clean'
 import { decodeBuffer } from '../parser/encoding'
 import { parseEpub } from '../parser/epub'
 import type { LibraryStore } from './store'
@@ -264,7 +264,9 @@ export async function reparseBook(store: LibraryStore, id: string): Promise<{ ok
     sourceMtime = info.mtimeMs
     sourceHash = createHash('sha1').update(buffer).digest('hex')
   } else if (existsSync(store.contentPath(id))) {
-    content = readFileSync(store.contentPath(id), 'utf-8')
+    /* 源文件不在了：用已保存正文，并先修补旧数据里「横幅 + 第一章同行」的问题 */
+    const stored = readFileSync(store.contentPath(id), 'utf-8')
+    content = repairInlineHeadings(stored)
   } else {
     return { ok: false, error: '原始文件已丢失，且没有可用正文' }
   }

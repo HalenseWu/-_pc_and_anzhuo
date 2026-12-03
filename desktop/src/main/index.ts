@@ -251,6 +251,7 @@ app.whenReady().then(async () => {
   const dataDir = process.env.WUYA_DATA_DIR ?? app.getPath('userData')
   const store = new LibraryStore(dataDir)
   store.init()
+  store.reconcileChapters()
 
   if (importArg) {
     const file = importArg.slice('--import-test='.length)

@@ -88,6 +88,26 @@ function dropRepeatedHeaders(lines: string[]): string[] {
  * 清洗顺序：换行归一 → 去广告/页码 → 合并硬换行 → 压空行。
  * 注意：清洗会改变字符长度，章节偏移一律建立在清洗后的文本上。
  */
+/** 只修「横幅与章节标题同行」，用于旧数据原地修补（不重排段落） */
+export function repairInlineHeadings(text: string): string {
+  const out: string[] = []
+  for (const line of text.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed) {
+      out.push(line)
+      continue
+    }
+    const split = splitInlineHeading(trimmed)
+    if (split) {
+      if (split.prefix && !isAdLine(split.prefix)) out.push(split.prefix)
+      out.push(split.heading)
+      continue
+    }
+    out.push(line)
+  }
+  return out.join('\n')
+}
+
 export function cleanText(raw: string): string {
   const normalized = normalize(raw)
     .replace(/[-—=]{2,}\s*章节内容开始\s*[-—=]{2,}/g, '\n')

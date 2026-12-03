@@ -4,6 +4,11 @@ import type { BookMeta, ChapterNode, LibraryIndex, Marks } from '../../shared/ty
 
 const EMPTY_INDEX: LibraryIndex = { version: 1, books: [] }
 
+/** 有些工具写出来的 JSON 带 BOM，JSON.parse 会直接抛错 */
+function stripBom(text: string): string {
+  return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+}
+
 export class LibraryStore {
   readonly root: string
   private index: LibraryIndex = { ...EMPTY_INDEX, books: [] }
@@ -21,12 +26,39 @@ export class LibraryStore {
       return
     }
     try {
-      const parsed = JSON.parse(readFileSync(file, 'utf-8')) as LibraryIndex
+      const parsed = JSON.parse(stripBom(readFileSync(file, 'utf-8'))) as LibraryIndex
       if (parsed && Array.isArray(parsed.books)) this.index = parsed
     } catch {
       // 索引损坏时保留空书库，不阻塞启动；原始数据仍在 books/ 下
       this.index = { ...EMPTY_INDEX, books: [] }
     }
+  }
+
+  /** 启动时校正 meta.chapterCount 与 toc.json 不一致的书（旧实例写回旧数据等） */
+  reconcileChapters(): number {
+    let fixed = 0
+    for (const book of this.index.books) {
+      if (book.format === 'PDF') continue
+      try {
+        const toc = this.readToc(book.id)
+        if (!Array.isArray(toc) || toc.length === 0) continue
+        if (toc.length !== book.chapterCount) {
+          const first = toc.find((node) => node.level === 2) ?? toc[0]
+          const next: BookMeta = {
+            ...book,
+            chapterCount: toc.length,
+            currentChapterId: first ? first.id : book.currentChapterId,
+            updatedAt: Date.now()
+          }
+          this.upsert(next)
+          writeFileSync(this.metaPath(book.id), JSON.stringify(next, null, 2), 'utf-8')
+          fixed += 1
+        }
+      } catch {
+        /* 单本损坏不影响其它书 */
+      }
+    }
+    return fixed
   }
 
   list(): BookMeta[] {
@@ -101,7 +133,7 @@ export class LibraryStore {
   readTocOverride(id: string): ChapterNode[] | null {
     try {
       const raw = readFileSync(this.tocOverridePath(id), 'utf-8')
-      const parsed = JSON.parse(raw) as ChapterNode[]
+      const parsed = JSON.parse(stripBom(raw)) as ChapterNode[]
       return Array.isArray(parsed) && parsed.length > 0 ? parsed : null
     } catch {
       return null
@@ -122,7 +154,7 @@ export class LibraryStore {
 
   readMarks(id: string): Marks {
     try {
-      return JSON.parse(readFileSync(this.marksPath(id), 'utf-8')) as Marks
+      return JSON.parse(stripBom(readFileSync(this.marksPath(id), 'utf-8'))) as Marks
     } catch {
       return { bookmarks: [], notes: [] }
     }
@@ -151,7 +183,7 @@ export class LibraryStore {
   }
 
   readToc(id: string): ChapterNode[] {
-    return JSON.parse(readFileSync(this.tocPath(id), 'utf-8')) as ChapterNode[]
+    return JSON.parse(stripBom(readFileSync(this.tocPath(id), 'utf-8'))) as ChapterNode[]
   }
 
   private save(): void {

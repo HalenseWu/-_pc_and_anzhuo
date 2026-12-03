@@ -137,6 +137,8 @@ export const useLibrary = create<LibraryState>((set, get) => ({
       }
       const books = (await window.wuya?.library.list()) ?? []
       set({ books, notice: `已重新识别：${result.book?.chapterCount ?? 0} 章` })
+    } catch (error) {
+      set({ notice: `重新载入失败：${error instanceof Error ? error.message : String(error)}` })
     } finally {
       set({ busy: false })
     }
