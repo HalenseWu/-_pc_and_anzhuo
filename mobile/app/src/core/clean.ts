@@ -31,6 +31,25 @@ function normalize(raw: string): string {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
 }
 
+const INLINE_HEADING_RE = /第[一二三四五六七八九十百千零〇两0-9０-９]{1,10}[章节回]/
+const BANNER_HINT_RE = /https?:\/\/|www\.|电子书|下载|请访问|章节内容|最新网址|txt|TXT|书友|公众号|百度/
+
+/**
+ * 有些 TXT 把站点横幅和第一章挤在同一行，例如：
+ * 「爱下电子书…------章节内容开始-------1.第1章必须是穿越」
+ * 这里把行内章节标题切出来，前面像广告的部分丢掉。
+ */
+function splitInlineHeading(line: string): { prefix: string; heading: string } | null {
+  if (line.length <= 40) return null
+  const match = line.match(INLINE_HEADING_RE)
+  if (!match || match.index === undefined || match.index === 0) return null
+  const prefix = line.slice(0, match.index).trim()
+  const heading = line.slice(match.index).trim()
+  if (!BANNER_HINT_RE.test(prefix)) return null
+  if (heading.length > 60) return null
+  return { prefix, heading }
+}
+
 function isAdLine(line: string): boolean {
   if (line.length > 60) return false
   return AD_PATTERNS.some((re) => re.test(line))
@@ -70,8 +89,31 @@ function dropRepeatedHeaders(lines: string[]): string[] {
  * 清洗顺序：换行归一 → 去广告/页码 → 合并硬换行 → 压空行。
  * 注意：清洗会改变字符长度，章节偏移一律建立在清洗后的文本上。
  */
+/** 只做「横幅与章节标题同行」的修复，用于旧数据重新识别时原地修补 */
+export function repairInlineHeadings(text: string): string {
+  const lines = text.split('\n')
+  const out: string[] = []
+  for (const line of lines) {
+    const trimmed = line.trim()
+    if (!trimmed) {
+      out.push(line)
+      continue
+    }
+    const split = splitInlineHeading(trimmed)
+    if (split) {
+      if (split.prefix && !isAdLine(split.prefix)) out.push(split.prefix)
+      out.push(split.heading)
+      continue
+    }
+    out.push(line)
+  }
+  return out.join('\n')
+}
+
 export function cleanText(raw: string): string {
   const normalized = normalize(raw)
+    .replace(/[-—=]{2,}\s*章节内容开始\s*[-—=]{2,}/g, '\n')
+    .replace(/[-—=]{2,}\s*章节内容结束\s*[-—=]{2,}/g, '\n')
   const rawLines = normalized.split('\n')
 
   const kept: string[] = []
@@ -82,6 +124,12 @@ export function cleanText(raw: string): string {
       continue
     }
     if (isAdLine(t) || PAGE_NUMBER_RE.test(t)) continue
+    const split = splitInlineHeading(t)
+    if (split) {
+      if (split.prefix.length > 0 && !isAdLine(split.prefix)) kept.push(split.prefix)
+      kept.push(split.heading)
+      continue
+    }
     kept.push(t)
   }
 

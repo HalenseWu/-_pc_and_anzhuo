@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import { flattenChapters, makeBookMeta, parseTxt, sha1, sliceChapter } from '../core/importer'
 import { parseEpub } from '../core/epub'
+import { detectChapters } from '../core/chapters'
+import { repairInlineHeadings } from '../core/clean'
 import { openPdf } from '../core/pdf'
 import type { BookMeta, ChapterNode, LibraryIndex } from '../core/types'
 import { readJson, readText, remove, removeDir, writeBytes, writeJson, writeText } from '../platform/storage'
@@ -18,6 +20,7 @@ interface LibraryState {
   importMany: (files: File[]) => Promise<number>
   update: (id: string, patch: Partial<BookMeta>) => Promise<void>
   removeBook: (id: string) => Promise<void>
+  reloadBook: (id: string) => Promise<number>
 }
 
 async function saveIndex(books: BookMeta[]): Promise<void> {
@@ -142,6 +145,43 @@ export const useLibrary = create<LibraryState>((set, get) => ({
     await saveIndex(books)
     const current = books.find((book) => book.id === id)
     if (current) await writeJson(`books/${id}/meta.json`, current)
+  },
+
+  /** 用已保存的正文重新识别目录（相当于桌面版右键的「重新载入」） */
+  reloadBook: async (id) => {
+    const book = get().books.find((item) => item.id === id)
+    if (!book) return 0
+    try {
+      const stored = await readText(`books/${id}/content.txt`)
+      if (!stored) {
+        set({ error: '正文文件丢失，无法重新识别' })
+        return 0
+      }
+      /* 旧数据里可能有「横幅 + 第一章」挤在同一行，先修补再识别 */
+      const content = repairInlineHeadings(stored)
+      if (content !== stored) await writeText(`books/${id}/content.txt`, content)
+      const detected = detectChapters(content)
+      const chapters = flattenChapters(detected.toc)
+      const next: BookMeta = {
+        ...book,
+        chapterCount: chapters.length,
+        volumeCount: detected.volumeCount,
+        totalChars: content.length,
+        currentChapterId: chapters[0]?.id ?? null,
+        anchor: null,
+        progress: 0,
+        updatedAt: Date.now()
+      }
+      await writeJson(`books/${id}/toc.json`, detected.toc)
+      await writeJson(`books/${id}/meta.json`, next)
+      const books = get().books.map((item) => (item.id === id ? next : item))
+      set({ books, error: null })
+      await saveIndex(books)
+      return chapters.length
+    } catch (error) {
+      set({ error: error instanceof Error ? error.message : String(error) })
+      return 0
+    }
   },
 
   removeBook: async (id) => {

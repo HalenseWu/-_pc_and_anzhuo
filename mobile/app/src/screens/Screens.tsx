@@ -43,6 +43,7 @@ export function LibraryScreen({
   const [editBook, setEditBook] = useState<string | null>(null)
   const [backupOpen, setBackupOpen] = useState(false)
   const [sheet, setSheet] = useState<'menu' | 'rename' | 'delete' | null>(null)
+  const [libToast, setLibToast] = useState<string | null>(null)
   const [renameText, setRenameText] = useState('')
   const longPressRef = useRef<number | null>(null)
   const longPressedRef = useRef(false)
@@ -182,6 +183,8 @@ export function LibraryScreen({
         </button>
       </div>
 
+      {libToast ? <div className="toast">{libToast}</div> : null}
+
       {actionBook && sheet === 'menu' ? (
         <div className="dialog-scrim" onClick={() => setSheet(null)}>
           <div className="dialog action-dialog" onClick={(event) => event.stopPropagation()}>
@@ -205,6 +208,19 @@ export function LibraryScreen({
               }}
             >
               目录编辑
+            </button>
+            <button
+              type="button"
+              className="action-row"
+              onClick={() => {
+                const target = actionBook.id
+                setSheet(null)
+                void useLibrary.getState().reloadBook(target).then((count) => {
+                  if (count > 0) setLibToast(`已重新识别：${count} 章`)
+                })
+              }}
+            >
+              重新载入
             </button>
             <button type="button" className="action-row danger" onClick={() => setSheet('delete')}>
               删除

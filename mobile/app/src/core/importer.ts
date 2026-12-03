@@ -110,7 +110,12 @@ export function sliceChapter(
   chapter: ChapterNode
 ): { paragraphs: string[]; chars: number } {
   const raw = content.slice(chapter.start, chapter.end)
-  const body = raw.replace(/^[^\n]*\n/, '')
+  /* 首行通常就是章节标题（可能带 `12.` 序号），只在这种情况下跳过，避免误删正文 */
+  const norm = (value: string): string => value.replace(/\s+/g, '')
+  const stripIndex = (value: string): string => norm(value).replace(/^[0-9０-９]{1,4}[、.．)）]/, '')
+  const firstLine = (raw.split('\n')[0] ?? '').trim()
+  const duplicateTitle = norm(firstLine) === norm(chapter.title) || stripIndex(firstLine) === stripIndex(chapter.title)
+  const body = duplicateTitle ? raw.replace(/^[^\n]*\n/, '') : raw
   const paragraphs = body
     .split(/\n+/)
     .map((line) => line.trim())
