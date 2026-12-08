@@ -42,6 +42,14 @@ const api = {
     list: (): Promise<BookMeta[]> => ipcRenderer.invoke('library:list'),
     get: (id: string): Promise<BookMeta | null> => ipcRenderer.invoke('library:get', id),
     remove: (id: string): Promise<BookMeta[]> => ipcRenderer.invoke('library:remove', id),
+    batch: (
+      action: 'remove' | 'reload' | 'tags',
+      ids: string[],
+      payload?: { add?: string[]; remove?: string[] }
+    ): Promise<{
+      books: BookMeta[]
+      results: { id: string; ok: boolean; chapterCount?: number; error?: string }[]
+    }> => ipcRenderer.invoke('library:batch', action, ids, payload),
     rename: (id: string, patch: { title?: string; author?: string }): Promise<BookMeta | null> =>
       ipcRenderer.invoke('library:rename', id, patch),
     reload: (id: string): Promise<{ ok: boolean; book?: BookMeta; error?: string }> =>

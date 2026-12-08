@@ -35,6 +35,9 @@ interface LibraryState {
   pickAndImport: () => Promise<void>
   remove: (id: string) => Promise<void>
   renameBook: (id: string, title: string) => Promise<void>
+  batchRemove: (ids: string[]) => Promise<void>
+  batchReload: (ids: string[]) => Promise<{ ok: number; failed: number }>
+  batchTags: (ids: string[], payload: { add?: string[]; remove?: string[] }) => Promise<void>
   reloadBook: (id: string) => Promise<void>
   setNotice: (notice: string | null) => void
 }
@@ -117,6 +120,42 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   remove: async (id) => {
     const books = (await window.wuya?.library.remove(id)) ?? []
     set({ books })
+  },
+
+  batchRemove: async (ids) => {
+    if (ids.length === 0) return
+    const result = await window.wuya?.library.batch('remove', ids)
+    set({ books: result?.books ?? (await window.wuya?.library.list()) ?? [] })
+  },
+
+  batchReload: async (ids) => {
+    if (ids.length === 0) return { ok: 0, failed: 0 }
+    set({ busy: true, notice: `正在重新识别 ${ids.length} 本…` })
+    try {
+      const result = await window.wuya?.library.batch('reload', ids)
+      const books = result?.books ?? (await window.wuya?.library.list()) ?? []
+      const failed = (result?.results ?? []).filter((item) => !item.ok)
+      const ok = (result?.results ?? []).filter((item) => item.ok)
+      const chapters = ok.reduce((sum, item) => sum + (item.chapterCount ?? 0), 0)
+      set({
+        books,
+        notice: failed.length
+          ? `完成 ${ok.length} 本，失败 ${failed.length} 本：${failed[0].error ?? ''}`
+          : `已重新识别 ${ok.length} 本，共 ${chapters} 章`
+      })
+      return { ok: ok.length, failed: failed.length }
+    } catch (error) {
+      set({ notice: `批量重新载入失败：${error instanceof Error ? error.message : String(error)}` })
+      return { ok: 0, failed: ids.length }
+    } finally {
+      set({ busy: false })
+    }
+  },
+
+  batchTags: async (ids, payload) => {
+    if (ids.length === 0) return
+    const result = await window.wuya?.library.batch('tags', ids, payload)
+    set({ books: result?.books ?? (await window.wuya?.library.list()) ?? [] })
   },
 
   renameBook: async (id, title) => {

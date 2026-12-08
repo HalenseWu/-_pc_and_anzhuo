@@ -118,6 +118,48 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
 
   ipcMain.handle('library:reload', async (_event, id: string) => await reparseBook(store, id))
 
+  ipcMain.handle(
+    'library:batch',
+    async (
+      _event,
+      action: 'remove' | 'reload' | 'tags',
+      ids: string[],
+      payload?: { add?: string[]; remove?: string[] }
+    ) => {
+      if (action === 'remove') {
+        for (const id of ids) store.remove(id)
+        return { books: store.list(), results: [] }
+      }
+      if (action === 'tags') {
+        for (const id of ids) {
+          const book = store.get(id)
+          if (!book) continue
+          const set = new Set(book.tags ?? [])
+          for (const tag of payload?.add ?? []) {
+            const value = tag.trim()
+            if (value) set.add(value)
+          }
+          for (const tag of payload?.remove ?? []) set.delete(tag)
+          const next = { ...book, tags: [...set], updatedAt: Date.now() }
+          store.writeMeta(id, next)
+          store.upsert(next)
+        }
+        return { books: store.list(), results: [] }
+      }
+      const results: { id: string; ok: boolean; chapterCount?: number; error?: string }[] = []
+      for (const id of ids) {
+        const result = await reparseBook(store, id)
+        results.push({
+          id,
+          ok: result.ok,
+          chapterCount: result.book?.chapterCount,
+          error: result.error
+        })
+      }
+      return { books: store.list(), results }
+    }
+  )
+
   ipcMain.handle('import:pick', async () => {
     const win = getWindow()
     const result = win

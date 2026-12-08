@@ -344,6 +344,35 @@ svg {
   min-width: 0;
   padding: 22px 30px 0;
   overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.shelf-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 2px 6px 10px 2px;
+  margin-right: -6px;
+  scrollbar-width: thin;
+}
+
+.shelf-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.shelf-scroll::-webkit-scrollbar-thumb {
+  background: rgba(120, 105, 84, 0.28);
+  border-radius: 4px;
+}
+
+.shelf-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 105, 84, 0.45);
+}
+
+.main-head {
+  flex: 0 0 auto;
 }
 .main-head {
   display: flex;
@@ -504,7 +533,7 @@ svg {
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
   gap: 24px 20px;
 }
 .card {
@@ -658,12 +687,10 @@ svg {
   background: #9fb3b5;
 }
 .shelf-foot {
-  position: absolute;
-  right: 30px;
-  bottom: 16px;
-  left: 30px;
+  flex: 0 0 auto;
   display: flex;
   justify-content: space-between;
+  padding: 10px 0 14px;
   color: #a39a88;
   font-size: 10.5px;
   letter-spacing: 0.04em;
@@ -1321,4 +1348,289 @@ svg {
 .mini-actions .danger {
   background: #8c2f22;
   color: #fff;
+}
+
+/* ---------- 书架：批量管理 / 列表视图 ---------- */
+.batchbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.batchbtn:hover {
+  border-color: #b9a98a;
+}
+
+.batchbtn.on {
+  background: #2f6f74;
+  border-color: #2f6f74;
+  color: #fff;
+}
+
+.c-check {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 6;
+  display: none;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+  background: rgba(20, 16, 12, 0.35);
+  color: #fff;
+  font-size: 12px;
+  line-height: 1;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+
+.card.selecting {
+  cursor: pointer;
+}
+
+.card.selecting .c-check {
+  display: grid;
+}
+
+.card.checked .c-check {
+  background: #2f6f74;
+  border-color: #2f6f74;
+}
+
+.card.checked .cover {
+  outline: 2px solid #2f6f74;
+  outline-offset: 2px;
+}
+
+.c-info {
+  min-width: 0;
+}
+
+.c-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.c-tag {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 6px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgba(120, 105, 84, 0.1);
+  color: #7d7264;
+  font-size: 10px;
+  line-height: 1.6;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+button.c-tag {
+  border: 0;
+  cursor: pointer;
+}
+
+button.c-tag:hover {
+  background: rgba(47, 111, 116, 0.16);
+  color: #2f6f74;
+}
+
+.c-tag.removable {
+  padding: 3px 9px;
+  font-size: 11px;
+}
+
+/* 列表视图：单列 */
+.grid.list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.grid.list .card {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.42);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.grid.list .card:hover {
+  border-color: #c8b593;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.grid.list .cover {
+  width: 44px;
+  aspect-ratio: 3 / 4;
+  border-radius: 3px;
+  box-shadow: 0 2px 6px rgba(44, 38, 26, 0.2);
+}
+
+.grid.list .cv-frame,
+.grid.list .cv-t,
+.grid.list .cv-a,
+.grid.list .cv-s,
+.grid.list .hoverbtn,
+.grid.list .cv-more {
+  display: none;
+}
+
+.grid.list .c-title {
+  margin-top: 0;
+  font-size: 13.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.grid.list .c-meta {
+  display: flex;
+  gap: 12px;
+  margin-top: 3px;
+}
+
+.grid.list .c-bar {
+  margin-top: 6px;
+  height: 2px;
+}
+
+.grid.list .c-check {
+  top: 50%;
+  left: 6px;
+  transform: translateY(-50%);
+}
+
+/* 批量操作条 */
+.batch-bar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 0 -6px;
+  border-top: 1px solid var(--line);
+  background: rgba(247, 243, 234, 0.98);
+}
+
+.main.select-mode .shelf-foot {
+  display: none;
+}
+
+.batch-count {
+  font-size: 12px;
+  color: #2f6f74;
+}
+
+.batch-link {
+  border: 0;
+  background: none;
+  color: #7d7264;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.batch-sp {
+  flex: 1;
+}
+
+.batch-act {
+  height: 30px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.batch-act:hover:not(:disabled) {
+  border-color: #2f6f74;
+  color: #2f6f74;
+}
+
+.batch-act:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.batch-act.danger {
+  border-color: rgba(168, 65, 47, 0.4);
+  color: #a8412f;
+}
+
+.batch-act.danger:hover:not(:disabled) {
+  background: #a8412f;
+  border-color: #a8412f;
+  color: #fff;
+}
+
+.batch-act.ghost {
+  border-color: transparent;
+  background: none;
+  color: #8a8378;
+}
+
+.batch-busy {
+  font-size: 11px;
+  color: #2f6f74;
+}
+
+.tag-suggest,
+.tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.tag-list {
+  max-height: 180px;
+  overflow-y: auto;
+}
+
+
+/* 列表视图：一行信息排布更紧凑 */
+.grid.list .c-info {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.grid.list .c-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.grid.list .c-meta {
+  flex: 0 0 auto;
+  margin-left: auto;
+  margin-top: 0;
+}
+
+.grid.list .c-tags {
+  flex: 0 0 auto;
+  margin-top: 0;
+}
+
+.grid.list .c-bar {
+  display: none;
 }
