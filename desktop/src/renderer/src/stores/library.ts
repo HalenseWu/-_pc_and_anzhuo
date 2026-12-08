@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { BookMeta, ImportProgress, LibrarySearchGroup } from '../../../shared/types'
+import type { BookMeta, DerivedGroup, ImportProgress, LibrarySearchGroup, Taxonomy } from '../../../shared/types'
 
 interface LibraryState {
   books: BookMeta[]
@@ -8,15 +8,34 @@ interface LibraryState {
   progress: ImportProgress | null
   notice: string | null
   view: 'all' | 'recent' | 'reading' | 'unread' | 'done'
-  groupFilter: string | null
-  tagFilter: string | null
-  setGroupFilter: (value: string | null) => void
-  setTagFilter: (value: string | null) => void
+  /** 基础分组多选：TXT / EPUB / PDF */
+  baseFilter: string[]
+  /** 衍生分组多选：分组 id 或 'none'（未分类） */
+  categoryFilter: string[]
+  /** 标签多选 */
+  tagFilter: string[]
+  tagMode: 'all' | 'any'
+  taxonomy: Taxonomy | null
+  pendingMigration: string[] | null
+  toggleBase: (format: string, additive: boolean) => void
+  toggleCategory: (id: string, additive: boolean) => void
+  toggleTag: (tag: string, additive: boolean) => void
+  setTagMode: (mode: 'all' | 'any') => void
+  clearFilters: () => void
+  loadTaxonomy: () => Promise<void>
+  addGroup: (name: string) => Promise<DerivedGroup | null>
+  renameGroup: (id: string, name: string) => Promise<void>
+  deleteGroup: (id: string) => Promise<void>
+  addTags: (names: string[]) => Promise<void>
+  renameTag: (from: string, to: string) => Promise<void>
+  deleteTag: (name: string) => Promise<void>
+  resolveMigration: (keep: string[]) => Promise<void>
+  batchCategory: (ids: string[], category: string | null) => Promise<void>
   organizing: BookMeta | null
   setOrganizing: (book: BookMeta | null) => void
   bookmarksOpen: boolean
   setBookmarksOpen: (open: boolean) => void
-  organize: (id: string, patch: { group?: string | null; tags?: string[] }) => Promise<void>
+  organize: (id: string, patch: { category?: string | null; tags?: string[] }) => Promise<void>
   setView: (view: 'all' | 'recent' | 'reading' | 'unread' | 'done') => void
   statsOpen: boolean
   setStatsOpen: (open: boolean) => void
@@ -50,10 +69,89 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   notice: null,
   view: 'all',
   setView: (view) => set({ view }),
-  groupFilter: null,
-  tagFilter: null,
-  setGroupFilter: (value) => set({ groupFilter: value }),
-  setTagFilter: (value) => set({ tagFilter: value }),
+  baseFilter: [],
+  categoryFilter: [],
+  tagFilter: [],
+  tagMode: 'all',
+  taxonomy: null,
+  pendingMigration: null,
+  toggleBase: (format, additive) =>
+    set((state) => ({
+      baseFilter: additive
+        ? state.baseFilter.includes(format)
+          ? state.baseFilter.filter((item) => item !== format)
+          : [...state.baseFilter, format]
+        : state.baseFilter.length === 1 && state.baseFilter[0] === format
+          ? []
+          : [format]
+    })),
+  toggleCategory: (id, additive) =>
+    set((state) => ({
+      categoryFilter: additive
+        ? state.categoryFilter.includes(id)
+          ? state.categoryFilter.filter((item) => item !== id)
+          : [...state.categoryFilter, id]
+        : state.categoryFilter.length === 1 && state.categoryFilter[0] === id
+          ? []
+          : [id]
+    })),
+  toggleTag: (tag, additive) =>
+    set((state) => ({
+      tagFilter: additive
+        ? state.tagFilter.includes(tag)
+          ? state.tagFilter.filter((item) => item !== tag)
+          : [...state.tagFilter, tag]
+        : state.tagFilter.length === 1 && state.tagFilter[0] === tag
+          ? []
+          : [tag]
+    })),
+  setTagMode: (mode) => set({ tagMode: mode }),
+  clearFilters: () => set({ baseFilter: [], categoryFilter: [], tagFilter: [] }),
+  loadTaxonomy: async () => {
+    const taxonomy = await window.wuya?.taxonomy.get()
+    if (!taxonomy) return
+    set({
+      taxonomy,
+      pendingMigration: taxonomy.pendingGroups.length > 0 ? taxonomy.pendingGroups : null
+    })
+  },
+  addGroup: async (name) => {
+    const group = await window.wuya?.taxonomy.addGroup(name)
+    await get().loadTaxonomy()
+    return group ?? null
+  },
+  renameGroup: async (id, name) => {
+    await window.wuya?.taxonomy.renameGroup(id, name)
+    await get().loadTaxonomy()
+  },
+  deleteGroup: async (id) => {
+    const books = await window.wuya?.taxonomy.deleteGroup(id)
+    if (books) set({ books })
+    await get().loadTaxonomy()
+  },
+  addTags: async (names) => {
+    await window.wuya?.taxonomy.addTags(names)
+    await get().loadTaxonomy()
+  },
+  renameTag: async (from, to) => {
+    const books = await window.wuya?.taxonomy.renameTag(from, to)
+    if (books) set({ books })
+    await get().loadTaxonomy()
+  },
+  deleteTag: async (name) => {
+    const books = await window.wuya?.taxonomy.deleteTag(name)
+    if (books) set({ books })
+    await get().loadTaxonomy()
+  },
+  resolveMigration: async (keep) => {
+    const result = await window.wuya?.taxonomy.resolveMigration(keep)
+    if (result) set({ books: result.books, taxonomy: result.taxonomy, pendingMigration: null })
+  },
+  batchCategory: async (ids, category) => {
+    if (ids.length === 0) return
+    const result = await window.wuya?.library.batch('category', ids, { category })
+    if (result) set({ books: result.books })
+  },
   organizing: null,
   setOrganizing: (book) => set({ organizing: book }),
   bookmarksOpen: false,
@@ -88,6 +186,7 @@ export const useLibrary = create<LibraryState>((set, get) => ({
   load: async () => {
     const books = (await window.wuya?.library.list()) ?? []
     set({ books, loaded: true })
+    await get().loadTaxonomy()
   },
 
   importPaths: async (paths) => {

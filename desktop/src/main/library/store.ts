@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { BookMeta, ChapterNode, LibraryIndex, Marks } from '../../shared/types'
+import type { BookMeta, ChapterNode, DerivedGroup, LibraryIndex, Marks, Taxonomy } from '../../shared/types'
 
 const EMPTY_INDEX: LibraryIndex = { version: 1, books: [] }
 
@@ -12,6 +12,7 @@ function stripBom(text: string): string {
 export class LibraryStore {
   readonly root: string
   private index: LibraryIndex = { ...EMPTY_INDEX, books: [] }
+  private taxonomyData: Taxonomy | null = null
 
   constructor(root: string) {
     this.root = root
@@ -32,6 +33,192 @@ export class LibraryStore {
       // 索引损坏时保留空书库，不阻塞启动；原始数据仍在 books/ 下
       this.index = { ...EMPTY_INDEX, books: [] }
     }
+    this.migrateGroups()
+  }
+
+  private taxonomyPath(): string {
+    return join(this.root, 'taxonomy.json')
+  }
+
+  /** 分组 / 标签库（基础分组由 format 派生，不存在这里） */
+  taxonomy(): Taxonomy {
+    if (this.taxonomyData) return this.taxonomyData
+    let data: Taxonomy | null = null
+    try {
+      data = JSON.parse(stripBom(readFileSync(this.taxonomyPath(), 'utf-8'))) as Taxonomy
+    } catch {
+      data = null
+    }
+    if (!data || !Array.isArray(data.groups)) {
+      data = {
+        version: 1,
+        groups: [
+          { id: 'g_novel', name: '小说' },
+          { id: 'g_pro', name: '专业书籍' }
+        ],
+        tags: [],
+        pendingGroups: []
+      }
+    }
+    if (!Array.isArray(data.tags)) data.tags = []
+    if (!Array.isArray(data.pendingGroups)) data.pendingGroups = []
+    this.taxonomyData = data
+    return data
+  }
+
+  private saveTaxonomy(next?: Taxonomy): void {
+    this.taxonomyData = next ?? this.taxonomyData
+    if (!this.taxonomyData) return
+    writeFileSync(this.taxonomyPath(), JSON.stringify(this.taxonomyData, null, 2), 'utf-8')
+  }
+
+  /** 旧版自由分组 → 标签；首启动时把候选名放进 pendingGroups 交给向导 */
+  private migrateGroups(): void {
+    if (this.index.version >= 2) {
+      this.taxonomy()
+      return
+    }
+    const taxonomy = this.taxonomy()
+    const candidates = new Set<string>()
+    let changed = false
+    for (const book of this.index.books) {
+      const legacy = (book.group ?? '').trim()
+      if (!legacy) {
+        book.category = null
+        continue
+      }
+      const tokens = legacy
+        .split(/[、，,/／;；\s]+/)
+        .map((item) => item.trim())
+        .filter(Boolean)
+      if (tokens.length > 0) {
+        book.tags = [...new Set([...(book.tags ?? []), ...tokens])]
+        for (const token of tokens) candidates.add(token)
+      }
+      book.category = null
+      delete book.group
+      changed = true
+    }
+    this.index.version = 2
+    if (changed) this.save()
+    for (const name of candidates) {
+      if (!taxonomy.tags.includes(name)) taxonomy.tags.push(name)
+    }
+    if (candidates.size > 0) taxonomy.pendingGroups = [...candidates].sort()
+    this.saveTaxonomy(taxonomy)
+  }
+
+  addGroup(name: string): DerivedGroup | null {
+    const value = name.trim()
+    if (!value) return null
+    const taxonomy = this.taxonomy()
+    if (taxonomy.groups.some((group) => group.name === value)) return null
+    const id = `g_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+    const group: DerivedGroup = { id, name: value }
+    taxonomy.groups.push(group)
+    this.saveTaxonomy(taxonomy)
+    return group
+  }
+
+  renameGroup(id: string, name: string): DerivedGroup | null {
+    const value = name.trim()
+    const taxonomy = this.taxonomy()
+    const group = taxonomy.groups.find((item) => item.id === id)
+    if (!group || !value) return null
+    group.name = value
+    this.saveTaxonomy(taxonomy)
+    return group
+  }
+
+  deleteGroup(id: string): void {
+    const taxonomy = this.taxonomy()
+    taxonomy.groups = taxonomy.groups.filter((group) => group.id !== id)
+    this.saveTaxonomy(taxonomy)
+    let changed = false
+    for (const book of this.index.books) {
+      if (book.category === id) {
+        book.category = null
+        changed = true
+      }
+    }
+    if (changed) this.save()
+  }
+
+  setCategory(ids: string[], categoryId: string | null): void {
+    let changed = false
+    for (const book of this.index.books) {
+      if (!ids.includes(book.id)) continue
+      book.category = categoryId
+      book.updatedAt = Date.now()
+      changed = true
+    }
+    if (changed) this.save()
+  }
+
+  addTags(names: string[]): string[] {
+    const taxonomy = this.taxonomy()
+    for (const raw of names) {
+      const value = raw.trim()
+      if (!value) continue
+      if (!taxonomy.tags.includes(value)) taxonomy.tags.push(value)
+    }
+    this.saveTaxonomy(taxonomy)
+    return taxonomy.tags
+  }
+
+  renameTag(from: string, to: string): void {
+    const value = to.trim()
+    if (!value) return
+    const taxonomy = this.taxonomy()
+    taxonomy.tags = [...new Set(taxonomy.tags.map((tag) => (tag === from ? value : tag)))]
+    this.saveTaxonomy(taxonomy)
+    let changed = false
+    for (const book of this.index.books) {
+      const tags = book.tags ?? []
+      if (tags.includes(from)) {
+        book.tags = [...new Set(tags.map((tag) => (tag === from ? value : tag)))]
+        changed = true
+      }
+    }
+    if (changed) this.save()
+  }
+
+  deleteTag(name: string): void {
+    const taxonomy = this.taxonomy()
+    taxonomy.tags = taxonomy.tags.filter((tag) => tag !== name)
+    this.saveTaxonomy(taxonomy)
+    let changed = false
+    for (const book of this.index.books) {
+      const tags = book.tags ?? []
+      if (tags.includes(name)) {
+        book.tags = tags.filter((tag) => tag !== name)
+        changed = true
+      }
+    }
+    if (changed) this.save()
+  }
+
+  /** 迁移向导：保留为衍生分组的名字，其余保持标签 */
+  resolveMigration(keep: string[]): void {
+    const taxonomy = this.taxonomy()
+    for (const name of keep) {
+      let group = taxonomy.groups.find((item) => item.name === name)
+      if (!group) {
+        group = { id: `g_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, name }
+        taxonomy.groups.push(group)
+      }
+      for (const book of this.index.books) {
+        const tags = book.tags ?? []
+        if (!tags.includes(name)) continue
+        book.tags = tags.filter((tag) => tag !== name)
+        book.category = group.id
+        book.updatedAt = Date.now()
+      }
+      taxonomy.tags = taxonomy.tags.filter((tag) => tag !== name)
+    }
+    taxonomy.pendingGroups = []
+    this.saveTaxonomy(taxonomy)
+    this.save()
   }
 
   /** 启动时校正 meta.chapterCount 与 toc.json 不一致的书（旧实例写回旧数据等） */

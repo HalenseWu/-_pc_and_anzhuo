@@ -3,6 +3,7 @@ import type {
   BookMeta,
   Bookmark,
   ChapterNode,
+  DerivedGroup,
   ExportEstimate,
   ExportOptions,
   ExportProgress,
@@ -15,6 +16,7 @@ import type {
   ReadChapter,
   SearchHit,
   LibrarySearchGroup,
+  Taxonomy,
   StatsSnapshot,
   TtsConfig,
   TtsStatus
@@ -43,9 +45,9 @@ const api = {
     get: (id: string): Promise<BookMeta | null> => ipcRenderer.invoke('library:get', id),
     remove: (id: string): Promise<BookMeta[]> => ipcRenderer.invoke('library:remove', id),
     batch: (
-      action: 'remove' | 'reload' | 'tags',
+      action: 'remove' | 'reload' | 'tags' | 'category',
       ids: string[],
-      payload?: { add?: string[]; remove?: string[] }
+      payload?: { add?: string[]; remove?: string[]; category?: string | null }
     ): Promise<{
       books: BookMeta[]
       results: { id: string; ok: boolean; chapterCount?: number; error?: string }[]
@@ -129,6 +131,19 @@ const api = {
       ipcRenderer.on('export:progress', handler)
       return () => ipcRenderer.off('export:progress', handler)
     }
+  },
+  taxonomy: {
+    get: (): Promise<Taxonomy> => ipcRenderer.invoke('taxonomy:get'),
+    addGroup: (name: string): Promise<DerivedGroup | null> => ipcRenderer.invoke('taxonomy:add-group', name),
+    renameGroup: (id: string, name: string): Promise<DerivedGroup | null> =>
+      ipcRenderer.invoke('taxonomy:rename-group', id, name),
+    deleteGroup: (id: string): Promise<BookMeta[]> => ipcRenderer.invoke('taxonomy:delete-group', id),
+    addTags: (names: string[]): Promise<string[]> => ipcRenderer.invoke('taxonomy:add-tags', names),
+    renameTag: (from: string, to: string): Promise<BookMeta[]> =>
+      ipcRenderer.invoke('taxonomy:rename-tag', from, to),
+    deleteTag: (name: string): Promise<BookMeta[]> => ipcRenderer.invoke('taxonomy:delete-tag', name),
+    resolveMigration: (keep: string[]): Promise<{ taxonomy: Taxonomy; books: BookMeta[] }> =>
+      ipcRenderer.invoke('taxonomy:resolve-migration', keep)
   },
   stats: {
     add: (bookId: string, title: string, seconds: number, chars: number): Promise<boolean> =>

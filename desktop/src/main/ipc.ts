@@ -122,12 +122,16 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
     'library:batch',
     async (
       _event,
-      action: 'remove' | 'reload' | 'tags',
+      action: 'remove' | 'reload' | 'tags' | 'category',
       ids: string[],
-      payload?: { add?: string[]; remove?: string[] }
+      payload?: { add?: string[]; remove?: string[]; category?: string | null }
     ) => {
       if (action === 'remove') {
         for (const id of ids) store.remove(id)
+        return { books: store.list(), results: [] }
+      }
+      if (action === 'category') {
+        store.setCategory(ids, payload?.category ?? null)
         return { books: store.list(), results: [] }
       }
       if (action === 'tags') {
@@ -159,6 +163,27 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
       return { books: store.list(), results }
     }
   )
+
+  ipcMain.handle('taxonomy:get', () => store.taxonomy())
+  ipcMain.handle('taxonomy:add-group', (_event, name: string) => store.addGroup(name))
+  ipcMain.handle('taxonomy:rename-group', (_event, id: string, name: string) => store.renameGroup(id, name))
+  ipcMain.handle('taxonomy:delete-group', (_event, id: string) => {
+    store.deleteGroup(id)
+    return store.list()
+  })
+  ipcMain.handle('taxonomy:add-tags', (_event, names: string[]) => store.addTags(names))
+  ipcMain.handle('taxonomy:rename-tag', (_event, from: string, to: string) => {
+    store.renameTag(from, to)
+    return store.list()
+  })
+  ipcMain.handle('taxonomy:delete-tag', (_event, name: string) => {
+    store.deleteTag(name)
+    return store.list()
+  })
+  ipcMain.handle('taxonomy:resolve-migration', (_event, keep: string[]) => {
+    store.resolveMigration(keep)
+    return { taxonomy: store.taxonomy(), books: store.list() }
+  })
 
   ipcMain.handle('import:pick', async () => {
     const win = getWindow()
@@ -267,14 +292,15 @@ export function registerIpc(store: LibraryStore, getWindow: () => BrowserWindow 
   ipcMain.handle('library:organize', (
     _event,
     id: string,
-    patch: { group?: string | null; tags?: string[] }
+    patch: { category?: string | null; tags?: string[] }
   ) => {
     const book = store.get(id)
     if (!book) return null
     const updated = {
       ...book,
-      group: patch.group !== undefined ? patch.group : book.group ?? null,
-      tags: patch.tags !== undefined ? patch.tags : book.tags ?? []
+      category: patch.category !== undefined ? patch.category : book.category ?? null,
+      tags: patch.tags !== undefined ? patch.tags : book.tags ?? [],
+      updatedAt: Date.now()
     }
     store.upsert(updated)
     return updated

@@ -139,7 +139,7 @@ async function importTxt(
     anchor: null,
     cover: pickCover(hash),
     coverImage: null,
-    group: null,
+    category: null,
     tags: []
   }
 
@@ -193,7 +193,7 @@ async function importEpub(
     anchor: null,
     cover: pickCover(hash),
     coverImage,
-    group: null,
+    category: null,
     tags: []
   }
 
@@ -347,7 +347,7 @@ async function importPdf(
     anchor: null,
     cover: pickCover(hash),
     coverImage: null,
-    group: null,
+    category: null,
     tags: []
   }
 

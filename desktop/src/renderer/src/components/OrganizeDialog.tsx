@@ -4,40 +4,45 @@ import { useLibrary } from '../stores/library'
 
 export function OrganizeDialog(): React.JSX.Element | null {
   const book = useLibrary((state) => state.organizing)
-  const books = useLibrary((state) => state.books)
+  const taxonomy = useLibrary((state) => state.taxonomy)
+  const addTags = useLibrary((state) => state.addTags)
   const setOrganizing = useLibrary((state) => state.setOrganizing)
   const organize = useLibrary((state) => state.organize)
 
-  const [group, setGroup] = useState('')
+  const [category, setCategory] = useState<string | null>(null)
   const [tags, setTags] = useState<string[]>([])
   const [draft, setDraft] = useState('')
 
   useEffect(() => {
     if (!book) return
-    setGroup(book.group ?? '')
+    setCategory(book.category ?? null)
     setTags(book.tags ?? [])
     setDraft('')
   }, [book?.id])
 
   if (!book) return null
 
-  const groupOptions = [...new Set(books.map((item) => item.group?.trim()).filter((value): value is string => !!value))]
-  const tagOptions = [...new Set(books.flatMap((item) => item.tags ?? []))].filter(
-    (tag) => !tags.includes(tag)
-  )
+  const groups = taxonomy?.groups ?? []
+  const tagOptions = [...new Set([...(taxonomy?.tags ?? []), ...(book.tags ?? [])])]
+    .filter((tag) => !tags.includes(tag))
+    .sort()
 
   const addTag = (value: string): void => {
-    const tag = value.trim().replace(/\s+/g, ' ')
-    if (!tag || tags.includes(tag)) {
+    const names = value
+      .split(/[/／,，、;；]+/)
+      .map((item) => item.trim().replace(/\s+/g, ' '))
+      .filter(Boolean)
+    if (names.length === 0) {
       setDraft('')
       return
     }
-    setTags([...tags, tag])
+    setTags((prev) => [...new Set([...prev, ...names])])
     setDraft('')
   }
 
   const save = (): void => {
-    void organize(book.id, { group: group.trim() || null, tags })
+    void addTags(tags)
+    void organize(book.id, { category, tags })
   }
 
   return (
@@ -50,38 +55,39 @@ export function OrganizeDialog(): React.JSX.Element | null {
           </button>
         </div>
 
-        <div className="org-row">
-          <span className="org-label">分组</span>
-          <input
-            className="org-input"
-            value={group}
-            list="wuya-groups"
-            placeholder="例如：历史、待读、工作"
-            onChange={(event) => setGroup(event.target.value)}
-          />
-          <datalist id="wuya-groups">
-            {groupOptions.map((option) => (
-              <option key={option} value={option} />
-            ))}
-          </datalist>
-        </div>
-        {groupOptions.length > 0 ? (
-          <div className="org-suggest">
-            {groupOptions.map((option) => (
-              <button key={option} type="button" onClick={() => setGroup(option)}>
-                {option}
-              </button>
-            ))}
-            {group ? (
-              <button type="button" className="muted" onClick={() => setGroup('')}>
-                不分组
-              </button>
-            ) : null}
+        <div className="org-row column">
+          <span className="org-label">基础分组（按文件类型自动）</span>
+          <div className="org-base">
+            <span className={`box on`} />
+            {book.format}
           </div>
-        ) : null}
+        </div>
 
         <div className="org-row column">
-          <span className="org-label">标签</span>
+          <span className="org-label">衍生分组（只能选一个）</span>
+          <div className="org-groups">
+            <button
+              type="button"
+              className={`org-group ${category === null ? 'on' : ''}`}
+              onClick={() => setCategory(null)}
+            >
+              未分类
+            </button>
+            {groups.map((group) => (
+              <button
+                key={group.id}
+                type="button"
+                className={`org-group ${category === group.id ? 'on' : ''}`}
+                onClick={() => setCategory(group.id)}
+              >
+                {group.name}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="org-row column">
+          <span className="org-label">标签（可多选）</span>
           <div className="org-tags">
             {tags.length === 0 ? <span className="org-empty">还没有标签</span> : null}
             {tags.map((tag) => (
@@ -100,7 +106,7 @@ export function OrganizeDialog(): React.JSX.Element | null {
           <input
             className="org-input"
             value={draft}
-            placeholder="输入标签后回车"
+            placeholder="输入标签后回车（支持 历史/政治 一次多个）"
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
@@ -111,7 +117,7 @@ export function OrganizeDialog(): React.JSX.Element | null {
           />
           {tagOptions.length > 0 ? (
             <div className="org-suggest">
-              {tagOptions.slice(0, 10).map((tag) => (
+              {tagOptions.slice(0, 14).map((tag) => (
                 <button key={tag} type="button" onClick={() => addTag(tag)}>
                   + {tag}
                 </button>

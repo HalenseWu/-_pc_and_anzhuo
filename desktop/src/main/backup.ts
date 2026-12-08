@@ -31,6 +31,8 @@ export async function exportBackup(store: LibraryStore, stats: StatsStore, targe
   zip.file('library.json', JSON.stringify(index, null, 2))
   const statsFile = join(store.root, 'stats.json')
   if (existsSync(statsFile)) zip.file('stats.json', readFileSync(statsFile))
+  const taxonomyFile = join(store.root, 'taxonomy.json')
+  if (existsSync(taxonomyFile)) zip.file('taxonomy.json', readFileSync(taxonomyFile))
 
   for (const book of index.books) {
     for (const name of TEXT_FILES) {
@@ -102,6 +104,18 @@ export async function importBackup(
   }
 
   writeFileSync(join(store.root, 'library.json'), JSON.stringify(current, null, 2))
+
+  /* 分组 / 标签库合并 */
+  const taxonomyText = await zip.file('taxonomy.json')?.async('text')
+  if (taxonomyText) {
+    try {
+      const incomingTax = JSON.parse(taxonomyText) as { groups?: { name: string }[]; tags?: string[] }
+      for (const group of incomingTax.groups ?? []) store.addGroup(group.name)
+      if (incomingTax.tags?.length) store.addTags(incomingTax.tags)
+    } catch {
+      /* 旧备份没有分组库，忽略 */
+    }
+  }
 
   /* 统计合并：同日取较大值 */
   const statsText = await zip.file('stats.json')?.async('text')

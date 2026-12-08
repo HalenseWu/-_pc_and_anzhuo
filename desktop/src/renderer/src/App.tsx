@@ -11,6 +11,7 @@ import { AppSettings } from './components/AppSettings'
 import { Stats } from './screens/Stats'
 import { AllBookmarks } from './screens/AllBookmarks'
 import { OrganizeDialog } from './components/OrganizeDialog'
+import { MigrationWizard } from './components/MigrationWizard'
 import { subscribeImportProgress, useLibrary } from './stores/library'
 import { useReader } from './stores/reader'
 
@@ -126,6 +127,7 @@ export function App(): React.JSX.Element {
       <SearchOverlay />
       <AppSettings />
       <OrganizeDialog />
+      <MigrationWizard />
       {bookmarksOpen ? (
         <AllBookmarks />
       ) : statsOpen ? (

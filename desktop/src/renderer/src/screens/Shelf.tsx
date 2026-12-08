@@ -124,8 +124,12 @@ function EmptyShelf(): React.JSX.Element {
 export function Shelf(): React.JSX.Element {
   const books = useLibrary((state) => state.books)
   const view = useLibrary((state) => state.view)
-  const groupFilter = useLibrary((state) => state.groupFilter)
+  const baseFilter = useLibrary((state) => state.baseFilter)
+  const categoryFilter = useLibrary((state) => state.categoryFilter)
   const tagFilter = useLibrary((state) => state.tagFilter)
+  const tagMode = useLibrary((state) => state.tagMode)
+  const taxonomy = useLibrary((state) => state.taxonomy)
+  const clearFilters = useLibrary((state) => state.clearFilters)
   const filter = useLibrary((state) => state.filter).trim()
 
   const byView =
@@ -138,13 +142,35 @@ export function Shelf(): React.JSX.Element {
           : view === 'done'
             ? books.filter((book) => book.progress >= 100)
             : books
-  const byGroup = groupFilter
-    ? byView.filter((book) => (book.group?.trim() || '未分组') === groupFilter)
-    : byView
-  const byTag = tagFilter ? byGroup.filter((book) => (book.tags ?? []).includes(tagFilter)) : byGroup
+  const byBase = baseFilter.length > 0 ? byView.filter((book) => baseFilter.includes(book.format)) : byView
+  const byCategory =
+    categoryFilter.length > 0
+      ? byBase.filter((book) => categoryFilter.includes(book.category ?? 'none'))
+      : byBase
+  const byTag =
+    tagFilter.length > 0
+      ? byCategory.filter((book) => {
+          const tags = book.tags ?? []
+          return tagMode === 'all'
+            ? tagFilter.every((tag) => tags.includes(tag))
+            : tagFilter.some((tag) => tags.includes(tag))
+        })
+      : byCategory
   const visible = filter
     ? byTag.filter((book) => `${book.title}${book.author}`.toLowerCase().includes(filter.toLowerCase()))
     : byTag
+  const filterCount = baseFilter.length + categoryFilter.length + tagFilter.length
+  const groupName = (id: string): string =>
+    id === 'none'
+      ? '未分类'
+      : (taxonomy?.groups.find((group) => group.id === id)?.name ?? '已删除分组')
+  const filterText = [
+    ...baseFilter,
+    ...categoryFilter.map(groupName),
+    ...(tagFilter.length > 0
+      ? [`${tagFilter.join(tagMode === 'all' ? ' + ' : ' / ')}`]
+      : [])
+  ].join(' · ')
 
   const loaded = useLibrary((state) => state.loaded)
   const removeBook = useLibrary((state) => state.remove)
@@ -153,6 +179,7 @@ export function Shelf(): React.JSX.Element {
   const batchRemove = useLibrary((state) => state.batchRemove)
   const batchReload = useLibrary((state) => state.batchReload)
   const batchTags = useLibrary((state) => state.batchTags)
+  const batchCategory = useLibrary((state) => state.batchCategory)
 
   const [layout, setLayout] = useState<Layout>(() => {
     const saved = window.localStorage.getItem('wuya:shelf-layout')
@@ -163,7 +190,9 @@ export function Shelf(): React.JSX.Element {
   const [deleting, setDeleting] = useState<BookMeta | null>(null)
   const [selectMode, setSelectMode] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [batchDialog, setBatchDialog] = useState<'delete' | 'reload' | 'tags-add' | 'tags-remove' | null>(null)
+  const [batchDialog, setBatchDialog] = useState<
+    'delete' | 'reload' | 'tags-add' | 'tags-remove' | 'category' | null
+  >(null)
   const [tagInput, setTagInput] = useState('')
   const [batchBusy, setBatchBusy] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -228,6 +257,18 @@ export function Shelf(): React.JSX.Element {
     }
   }
 
+  const runCategory = async (category: string | null): Promise<void> => {
+    const ids = [...selected]
+    if (ids.length === 0) return
+    setBatchBusy('正在设置分组…')
+    try {
+      await batchCategory(ids, category)
+    } finally {
+      setBatchBusy(null)
+      setBatchDialog(null)
+    }
+  }
+
   const runTags = async (payload: { add?: string[]; remove?: string[] }): Promise<void> => {
     const ids = [...selected]
     if (ids.length === 0) return
@@ -247,8 +288,7 @@ export function Shelf(): React.JSX.Element {
         <div>
           <h1>我的书架</h1>
           <p>
-            {visible.length} 本{groupFilter ? ` · 分组「${groupFilter}」` : ''}
-            {tagFilter ? ` · 标签「${tagFilter}」` : ''}
+            {visible.length} 本
             {books.length > 0 ? ` · 共 ${books.reduce((sum, book) => sum + book.chapterCount, 0)} 章` : ''}
             {' · '}继续上次阅读
           </p>
@@ -286,6 +326,17 @@ export function Shelf(): React.JSX.Element {
           </div>
         </div>
       </div>
+
+      {filterCount > 0 ? (
+        <div className="filter-summary">
+          <span>
+            筛选：{filterText}（{filterCount} 个条件）
+          </span>
+          <button type="button" onClick={clearFilters}>
+            清除筛选
+          </button>
+        </div>
+      ) : null}
 
       <div className="shelf-scroll" ref={scrollRef}>
         {loaded && books.length === 0 ? (
@@ -345,8 +396,7 @@ export function Shelf(): React.JSX.Element {
                   onClick={() => {
                     useLibrary.getState().setFilter('')
                     useLibrary.getState().setView('all')
-                    useLibrary.getState().setGroupFilter(null)
-                    useLibrary.getState().setTagFilter(null)
+                    clearFilters()
                   }}
                 >
                   看全部
@@ -383,6 +433,14 @@ export function Shelf(): React.JSX.Element {
             onClick={() => setBatchDialog('reload')}
           >
             重新载入
+          </button>
+          <button
+            type="button"
+            className="batch-act"
+            disabled={selected.size === 0 || batchBusy !== null}
+            onClick={() => setBatchDialog('category')}
+          >
+            设分组
           </button>
           <button
             type="button"
@@ -607,6 +665,30 @@ export function Shelf(): React.JSX.Element {
                 }}
               >
                 保存
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {batchDialog === 'category' ? (
+        <div className="ctx-mask" onClick={() => setBatchDialog(null)}>
+          <div className="mini-dialog" onClick={(event) => event.stopPropagation()}>
+            <h3>给 {selected.size} 本书设置分组</h3>
+            <p>衍生分组只能选一个；基础分组（TXT/EPUB/PDF）由文件类型自动决定。</p>
+            <div className="tag-list">
+              {(taxonomy?.groups ?? []).map((group) => (
+                <button key={group.id} type="button" className="c-tag" onClick={() => void runCategory(group.id)}>
+                  {group.name}
+                </button>
+              ))}
+              <button type="button" className="c-tag" onClick={() => void runCategory(null)}>
+                清除分组（未分类）
+              </button>
+            </div>
+            <div className="mini-actions">
+              <button type="button" className="ghost" onClick={() => setBatchDialog(null)}>
+                取消
               </button>
             </div>
           </div>

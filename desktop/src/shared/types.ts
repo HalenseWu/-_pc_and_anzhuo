@@ -45,14 +45,17 @@ export interface BookMeta {
   cover: [string, string]
   /** 真实封面文件名（相对 images 目录），没有则为 null */
   coverImage: string | null
-  /** 分组名，null 表示未分组 */
-  group: string | null
+  /** 旧版自由分组名（已迁移为标签，保留字段兼容旧数据） */
+  group?: string | null
+  /** 衍生分组 id（小说/专业书籍/自定义），null 表示未分类 */
+  category?: string | null
   /** 标签 */
   tags: string[]
 }
 
 export interface LibraryIndex {
-  version: 1
+  /** 1 = 旧版自由分组；2 = 基础分组 + 衍生分组 + 标签 */
+  version: 1 | 2
   books: BookMeta[]
 }
 
@@ -235,3 +238,26 @@ export interface ExportProgress {
   message?: string
   failures: { index: number; title: string; reason: string }[]
 }
+
+/* ---------- 分组 / 标签 ---------- */
+
+export interface DerivedGroup {
+  id: string
+  name: string
+}
+
+export interface Taxonomy {
+  version: 1
+  /** 衍生分组（基础分组由书籍 format 派生，不在此列） */
+  groups: DerivedGroup[]
+  /** 全部标签（含暂时没用的） */
+  tags: string[]
+  /** 旧分组迁移向导里待用户决定的名字 */
+  pendingGroups: string[]
+}
+
+export const BASE_GROUPS: { key: 'TXT' | 'EPUB' | 'PDF'; name: string }[] = [
+  { key: 'TXT', name: 'TXT' },
+  { key: 'EPUB', name: 'EPUB' },
+  { key: 'PDF', name: 'PDF' }
+]
