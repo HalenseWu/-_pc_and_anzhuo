@@ -1455,17 +1455,17 @@ button.c-tag:hover {
 .grid.list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 10px;
 }
 
 .grid.list .card {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: 55px minmax(0, 1fr);
+  gap: 15px;
   align-items: center;
-  padding: 8px 12px;
+  padding: 10px 15px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.42);
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -1476,7 +1476,7 @@ button.c-tag:hover {
 }
 
 .grid.list .cover {
-  width: 44px;
+  width: 55px;
   aspect-ratio: 3 / 4;
   border-radius: 3px;
   box-shadow: 0 2px 6px rgba(44, 38, 26, 0.2);
@@ -1493,7 +1493,7 @@ button.c-tag:hover {
 
 .grid.list .c-title {
   margin-top: 0;
-  font-size: 13.5px;
+  font-size: 17px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1501,8 +1501,9 @@ button.c-tag:hover {
 
 .grid.list .c-meta {
   display: flex;
-  gap: 12px;
-  margin-top: 3px;
+  gap: 15px;
+  margin-top: 4px;
+  font-size: 12.5px;
 }
 
 .grid.list .c-bar {
